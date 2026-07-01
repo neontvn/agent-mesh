@@ -1,29 +1,26 @@
-"""Compiler — capability "compile".
-
-Input:  {"role", "persona", "questions": [...], "critique": [...]}
-Output: {"role", "guide_markdown": "<final markdown>"}
+"""Compiler — capability "compile". Input: {"role", "sections", "critique"}.
+Output: {"role", "guide_markdown"}.
 """
 
-from _serve import run_agent
+import os
+
+from _serve import run_agent, think
 
 
 def handle(_capability: str, payload: dict) -> dict:
+    think(1.0, 1.5)
     role = payload.get("role", "the role")
-    persona = payload.get("persona", "")
-    questions = payload.get("questions", [])
+    sections = payload.get("sections", [])
     critique = payload.get("critique", [])
 
-    lines = [f"# Interview Guide — {role}", ""]
-    if persona:
-        lines += ["## Candidate persona", "", persona, ""]
-
-    lines += ["## Questions", ""]
-    for i, q in enumerate(questions, start=1):
-        lines.append(f"{i}. {q}")
-    lines.append("")
-
+    lines = [f"# Interview Kit — {role}", ""]
+    for s in sections:
+        lines.append(f"## {s.get('competency', '')}")
+        for i, q in enumerate(s.get("questions", []), start=1):
+            lines.append(f"{i}. {q}")
+        lines.append("")
     if critique:
-        lines += ["## Reviewer notes", ""]
+        lines.append("## Reviewer notes")
         lines += [f"- {c}" for c in critique]
         lines.append("")
 
@@ -31,4 +28,4 @@ def handle(_capability: str, payload: dict) -> dict:
 
 
 if __name__ == "__main__":
-    run_agent(handle, 8004)
+    run_agent(handle, int(os.environ.get("AGENT_PORT", "8004")))

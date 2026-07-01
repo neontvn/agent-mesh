@@ -610,7 +610,9 @@ type ReportInvokeRequest struct {
 	// The data-plane method used for the call (e.g. "message/send").
 	Method string `protobuf:"bytes,6,opt,name=method,proto3" json:"method,omitempty"`
 	// Size of the request payload in bytes.
-	PayloadBytes  int64 `protobuf:"varint,7,opt,name=payload_bytes,json=payloadBytes,proto3" json:"payload_bytes,omitempty"`
+	PayloadBytes int64 `protobuf:"varint,7,opt,name=payload_bytes,json=payloadBytes,proto3" json:"payload_bytes,omitempty"`
+	// Lifecycle phase of the call: "started" (A->B) or "completed" (B->A).
+	Phase         string `protobuf:"bytes,8,opt,name=phase,proto3" json:"phase,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -692,6 +694,13 @@ func (x *ReportInvokeRequest) GetPayloadBytes() int64 {
 		return x.PayloadBytes
 	}
 	return 0
+}
+
+func (x *ReportInvokeRequest) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
 }
 
 // ReportInvokeResponse is an empty acknowledgement.
@@ -896,7 +905,7 @@ const file_proto_agentmesh_v1_control_plane_proto_rawDesc = "" +
 	"agent_card\x18\x05 \x01(\tR\tagentCard\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xdd\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf3\x01\n" +
 	"\x13ReportInvokeRequest\x12\x1b\n" +
 	"\tcaller_id\x18\x01 \x01(\tR\bcallerId\x12\x1b\n" +
 	"\tcallee_id\x18\x02 \x01(\tR\bcalleeId\x12\x1e\n" +
@@ -907,7 +916,8 @@ const file_proto_agentmesh_v1_control_plane_proto_rawDesc = "" +
 	"durationMs\x12\x0e\n" +
 	"\x02ok\x18\x05 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06method\x18\x06 \x01(\tR\x06method\x12#\n" +
-	"\rpayload_bytes\x18\a \x01(\x03R\fpayloadBytes\"\x16\n" +
+	"\rpayload_bytes\x18\a \x01(\x03R\fpayloadBytes\x12\x14\n" +
+	"\x05phase\x18\b \x01(\tR\x05phase\"\x16\n" +
 	"\x14ReportInvokeResponse\"\xa1\x01\n" +
 	"\x16ReportTaskEventRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x17\n" +

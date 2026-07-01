@@ -1,5 +1,3 @@
-import { initScene, syncAgents, animateInvoke, setHealth } from './scene.js';
-
 // ===================== State =====================
 
 // agent_id -> { id, capabilities, health, lastSeen, endpoint }
@@ -90,8 +88,25 @@ function handleEvent(event) {
             const a = agents.get(d.agent_id);
             if (a) {
                 a.health = d.health || a.health;
-                setHealth(d.agent_id, a.health);
             }
+            break;
+        }
+
+        case 'invoke_started': {
+            if (d.caller_id && d.callee_id) {
+                ensureAgent(d.caller_id);
+                ensureAgent(d.callee_id);
+                markActiveEdge(d.caller_id, d.callee_id, 'request');
+            }
+            logEvent({
+                time: ts,
+                phase: 'request',
+                source: d.caller_id || '',
+                dest: d.callee_id || '',
+                method: d.method || '',
+                capability: d.capability || '',
+                bytes: Number(d.payload_bytes || 0),
+            });
             break;
         }
 
@@ -99,18 +114,17 @@ function handleEvent(event) {
             recentInvokes.push(ts.getTime());
             timelineInvokes.push(ts.getTime());
             if (d.caller_id && d.callee_id) {
-                // Auto-create spheres for callers/callees the UI hasn't
-                // seen registered (e.g., the planner, which acts as a
-                // mesh client without registering itself).
+                // Auto-create callers/callees the UI hasn't seen registered
+                // yet, such as external CLI clients.
                 ensureAgent(d.caller_id);
                 ensureAgent(d.callee_id);
-                syncAgents(Array.from(agents.values()));
-                animateInvoke(d.caller_id, d.callee_id, d.ok !== false);
+                markActiveEdge(d.callee_id, d.caller_id, d.ok !== false ? 'response' : 'failed');
             }
             logEvent({
                 time: ts,
-                source: d.caller_id || '',
-                dest: d.callee_id || '',
+                phase: 'response',
+                source: d.callee_id || '',
+                dest: d.caller_id || '',
                 method: d.method || '',
                 capability: d.capability || '',
                 bytes: Number(d.payload_bytes || 0),
@@ -141,7 +155,8 @@ function handleEvent(event) {
 
     renderSidebar();
     renderTasks();
-    syncAgents(Array.from(agents.values()));
+    updateDashboardMetrics();
+    renderRequestFlow();
     updateEmptyState();
 }
 
@@ -227,10 +242,174 @@ function ensureAgent(id) {
     }
 }
 
+let activeEdge = null;
+let activeEdgeUntil = 0;
+
+function markActiveEdge(source, dest, phase) {
+    activeEdge = { source, dest, phase };
+    activeEdgeUntil = Date.now() + 1600;
+}
+
+function renderRequestFlow() {
+    const root = document.getElementById('request-flow');
+    if (!root) return;
+
+    const all = Array.from(agents.values()).sort((a, b) => a.id.localeCompare(b.id));
+    const external = all.filter(isExternalCaller);
+    const registered = all.filter((a) => !isExternalCaller(a));
+    const orchestrators = registered.filter(isOrchestrator);
+    const workers = registered.filter((a) => !isOrchestrator(a));
+    const grouped = groupWorkersByCapability(workers);
+
+    const externalCards = external.length
+        ? external.map((a) => externalCallerCard(a)).join('')
+        : externalCallerCard({ id: 'external-client', lastSeen: null });
+
+    const orchestratorCards = orchestrators.length
+        ? orchestrators.map((a) => orchestratorCard(a)).join('')
+        : emptyFlowCard('Planner / Orchestrator Agent', 'Waiting for orchestrator registration');
+
+    const workerRows = grouped.length
+        ? grouped.map(([capability, members]) => workerLane(capability, members)).join('')
+        : emptyFlowCard('Capability Workers', 'Waiting for worker agents');
+
+    root.innerHTML = `
+        <div class="flow-column flow-external">${externalCards}</div>
+        <div class="flow-connector ${edgeClass(external[0]?.id || 'external-client', orchestrators[0]?.id || '')}"></div>
+        <div class="flow-column flow-ingress">
+            <div class="flow-node ingress-node">
+                <div class="flow-node-title">Ingress / Mesh Entry</div>
+                <div class="flow-node-icon purple">⌬</div>
+                <div class="flow-node-sub">Capability request</div>
+                <div class="flow-health healthy">Healthy</div>
+            </div>
+        </div>
+        <div class="flow-connector"></div>
+        <div class="flow-column flow-orchestrator">${orchestratorCards}</div>
+        <div class="fanout-connector"></div>
+        <div class="flow-worker-grid">${workerRows}</div>
+    `;
+}
+
+function isExternalCaller(agent) {
+    return (!agent.capabilities || agent.capabilities.length === 0) && (agent.health || 'unknown') === 'unknown';
+}
+
+function isOrchestrator(agent) {
+    const text = `${agent.id} ${(agent.capabilities || []).join(' ')}`.toLowerCase();
+    return /(planner|orchestrator|workflow|kit|plan)/.test(text);
+}
+
+function groupWorkersByCapability(workers) {
+    const groups = new Map();
+    for (const agent of workers) {
+        const caps = agent.capabilities && agent.capabilities.length ? agent.capabilities : ['unknown'];
+        for (const cap of caps) {
+            if (!groups.has(cap)) groups.set(cap, []);
+            groups.get(cap).push(agent);
+        }
+    }
+    return Array.from(groups.entries()).sort(([a], [b]) => a.localeCompare(b));
+}
+
+function externalCallerCard(agent) {
+    return `
+        <div class="flow-node external-node">
+            <div class="flow-node-title">External Caller</div>
+            <div class="flow-node-icon neutral">◎</div>
+            <div class="flow-node-sub">${escapeHTML(agent.id)}</div>
+            <div class="flow-node-note">Not part of mesh</div>
+        </div>
+    `;
+}
+
+function orchestratorCard(agent) {
+    return `
+        <div class="flow-node orchestrator-node ${activeClass(agent.id)}">
+            <div class="flow-node-title">Planner / Orchestrator Agent</div>
+            <div class="flow-node-icon green">☷</div>
+            <div class="registered-chip">Registered</div>
+            <div class="flow-node-sub">${escapeHTML(agent.id)}</div>
+            <div class="cap-pills">${capabilityPills(agent)}</div>
+            <div class="sidecar-mini">
+                <span class="sidecar-icon">⬡</span>
+                <span>Sidecar</span>
+                <span class="flow-health ${escapeHTML(agent.health || 'unknown')}">${escapeHTML(agent.health || 'unknown')}</span>
+            </div>
+        </div>
+    `;
+}
+
+function workerLane(capability, members) {
+    const rows = members.map((agent) => `
+        <div class="worker-row">
+            <div class="capability-card ${activeClass(agent.id)}">
+                <div class="capability-name">${escapeHTML(capability)}</div>
+                <div class="flow-node-sub">${capabilityDescription(capability)}</div>
+            </div>
+            <div class="mini-link ${edgeClass('', agent.id)}"></div>
+            <div class="sidecar-card">
+                <span class="sidecar-icon">⬡</span>
+                <span>Sidecar</span>
+                <span class="flow-health ${escapeHTML(agent.health || 'unknown')}">${escapeHTML(agent.health || 'unknown')}</span>
+            </div>
+            <div class="mini-link ${edgeClass('', agent.id)}"></div>
+            <div class="agent-card ${activeClass(agent.id)}">
+                <div class="agent-avatar">${agentGlyph(agent)}</div>
+                <div>
+                    <div class="agent-card-name">${escapeHTML(agent.id)}</div>
+                    <div class="flow-health ${escapeHTML(agent.health || 'unknown')}">${escapeHTML(agent.health || 'unknown')}</div>
+                </div>
+            </div>
+        </div>
+    `).join('');
+
+    return `<div class="worker-lane">${rows}</div>`;
+}
+
+function emptyFlowCard(title, subtitle) {
+    return `
+        <div class="flow-node empty-flow-node">
+            <div class="flow-node-title">${escapeHTML(title)}</div>
+            <div class="flow-node-sub">${escapeHTML(subtitle)}</div>
+        </div>
+    `;
+}
+
+function capabilityPills(agent) {
+    return (agent.capabilities || []).map((c) => `<span class="cap-pill">${escapeHTML(c)}</span>`).join('');
+}
+
+function capabilityDescription(capability) {
+    const normalized = String(capability).replace(/[-_]/g, ' ');
+    if (normalized === 'unknown') return 'Capability not advertised';
+    return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+}
+
+function agentGlyph(agent) {
+    const text = `${agent.id} ${(agent.capabilities || []).join(' ')}`.toLowerCase();
+    if (/critic|critique|review/.test(text)) return '★';
+    if (/compile|report|doc/.test(text)) return '▤';
+    if (/write|question|summar/.test(text)) return '✎';
+    if (/search|research/.test(text)) return '⌕';
+    return '◆';
+}
+
+function activeClass(id) {
+    if (!activeEdge || Date.now() > activeEdgeUntil) return '';
+    return activeEdge.source === id || activeEdge.dest === id ? 'is-active' : '';
+}
+
+function edgeClass(source, dest) {
+    if (!activeEdge || Date.now() > activeEdgeUntil) return '';
+    return activeEdge.source === source || activeEdge.dest === dest ? 'is-active' : '';
+}
+
 function updateEmptyState() {
     const empty = document.getElementById('empty-state');
     if (!empty) return;
-    empty.classList.toggle('hidden', agents.size > 0);
+    const hasRegistered = Array.from(agents.values()).some((a) => !isExternalCaller(a));
+    empty.classList.toggle('hidden', hasRegistered);
 }
 
 // "Active calls/sec" over the last 5 seconds.
@@ -238,7 +417,27 @@ function updateActiveCalls() {
     const cutoff = Date.now() - 5000;
     recentInvokes = recentInvokes.filter((t) => t > cutoff);
     const rate = recentInvokes.length / 5;
-    document.getElementById('active-calls').textContent = rate.toFixed(1);
+    const el = document.getElementById('active-calls');
+    if (el) el.textContent = `${rate.toFixed(1)}/s`;
+}
+
+function updateDashboardMetrics() {
+    const agentCount = agents.size;
+    const capabilities = new Set();
+    for (const a of agents.values()) {
+        for (const c of a.capabilities || []) capabilities.add(c);
+    }
+    setText('metric-agents', String(agentCount));
+    setText('metric-capabilities', String(capabilities.size));
+    setText('metric-health', String(agentCount));
+    setText('metric-events', String(eventLog.length));
+    setText('activity-agents', String(agentCount));
+    setText('activity-capabilities', String(capabilities.size));
+}
+
+function setText(id, value) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
 }
 
 // ===================== Live event stream =====================
@@ -250,6 +449,7 @@ let streamPaused = false;
 function logEvent(rec) {
     eventLog.push(rec);
     if (eventLog.length > 500) eventLog.shift();
+    updateDashboardMetrics();
     if (!streamPaused) renderEventStream();
 }
 
@@ -258,20 +458,22 @@ function renderEventStream() {
     if (!tbody) return;
     const rows = eventLog.slice(-60).reverse();
     tbody.innerHTML = rows.map((r) => {
-        const status = r.ok
-            ? '<span class="es-ok">✓</span>'
-            : '<span class="es-fail">✗</span>';
-        const latClass = r.latency > 100 ? 'es-lat-slow' : 'es-lat';
+        const isReq = r.phase === 'request';
+        const status = isReq
+            ? '<span class="es-pending">·</span>'
+            : (r.ok ? '<span class="es-ok">✓</span>' : '<span class="es-fail">✗</span>');
+        const latClass = (!isReq && r.latency > 100) ? 'es-lat-slow' : 'es-lat';
+        const latCell = isReq ? '' : `${r.latency}ms`;
         const payload = `${escapeHTML(r.capability || '—')} <span class="es-size">${formatBytes(r.bytes)}</span>`;
         return `<tr>
             <td class="es-time">${formatClock(r.time)}</td>
             <td class="es-node">${escapeHTML(r.source)}</td>
-            <td class="es-arrow">→</td>
+            <td class="es-arrow">${isReq ? '→' : '←'}</td>
             <td class="es-node">${escapeHTML(r.dest)}</td>
             <td class="es-method">${escapeHTML(r.method || '—')}</td>
             <td>${payload}</td>
             <td>${status}</td>
-            <td class="${latClass}">${r.latency}ms</td>
+            <td class="${latClass}">${latCell}</td>
         </tr>`;
     }).join('');
 }
@@ -288,12 +490,14 @@ function formatBytes(n) {
 }
 
 function exportEvents() {
-    const header = ['time', 'source', 'destination', 'method', 'capability', 'payload_bytes', 'status', 'latency_ms'];
+    const header = ['time', 'phase', 'source', 'destination', 'method', 'capability', 'payload_bytes', 'status', 'latency_ms'];
     const lines = [header.join(',')];
     for (const r of eventLog) {
+        const status = r.phase === 'request' ? 'pending' : (r.ok ? 'ok' : 'fail');
+        const latency = r.phase === 'request' ? '' : r.latency;
         lines.push([
-            r.time.toISOString(), r.source, r.dest, r.method, r.capability,
-            r.bytes, r.ok ? 'ok' : 'fail', r.latency,
+            r.time.toISOString(), r.phase || '', r.source, r.dest, r.method, r.capability,
+            r.bytes, status, latency,
         ].join(','));
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
@@ -358,9 +562,10 @@ function wireStreamControls() {
 // ===================== Timeline canvas =====================
 
 const timelineCanvas = document.getElementById('timeline');
-const timelineCtx = timelineCanvas.getContext('2d');
+const timelineCtx = timelineCanvas ? timelineCanvas.getContext('2d') : null;
 
 function drawTimeline() {
+    if (!timelineCanvas || !timelineCtx) return;
     const dpr = window.devicePixelRatio || 1;
     const w = timelineCanvas.clientWidth * dpr;
     const h = timelineCanvas.clientHeight * dpr;
@@ -395,15 +600,17 @@ function drawTimeline() {
 
 // ===================== Lifecycle =====================
 
-initScene(document.getElementById('viewport'));
 wireStreamControls();
 wireResize();
 connect();
+renderRequestFlow();
 
 // Periodic UI tick: refresh relative times, stats, timeline.
 setInterval(() => {
     renderSidebar();
     renderTasks();
     updateActiveCalls();
+    updateDashboardMetrics();
+    renderRequestFlow();
     drawTimeline();
 }, 1000);

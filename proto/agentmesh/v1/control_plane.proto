@@ -147,6 +147,8 @@ message ReportInvokeRequest {
     string method = 6;
     // Size of the request payload in bytes.
     int64 payload_bytes = 7;
+    // Lifecycle phase of the call: "started" (A->B) or "completed" (B->A).
+    string phase = 8;
 }
 
 // ReportInvokeResponse is an empty acknowledgement.

@@ -53,7 +53,9 @@ func (c *Caller) Invoke(ctx context.Context, capability string, input []byte, me
 			continue
 		}
 
-		invCtx, invCancel := context.WithTimeout(ctx, 10*time.Second)
+		c.report(ctx, "started", target.AgentId, capability, int64(len(input)), 0, false)
+
+		invCtx, invCancel := context.WithTimeout(ctx, 30*time.Second)
 		start := time.Now()
 		out, err := c.out.Invoke(invCtx, target.Endpoint, capability, input, meta)
 		invCancel()
@@ -62,12 +64,12 @@ func (c *Caller) Invoke(ctx context.Context, capability string, input []byte, me
 		if err != nil {
 			lastErr = err
 			c.breaker.RecordFailure(target.AgentId)
-			c.report(ctx, target.AgentId, capability, int64(len(input)), durationMs, false)
+			c.report(ctx, "completed", target.AgentId, capability, int64(len(input)), durationMs, false)
 			continue
 		}
 
 		c.breaker.RecordSuccess(target.AgentId)
-		c.report(ctx, target.AgentId, capability, int64(len(input)), durationMs, true)
+		c.report(ctx, "completed", target.AgentId, capability, int64(len(input)), durationMs, true)
 		return out, nil
 	}
 
@@ -77,8 +79,9 @@ func (c *Caller) Invoke(ctx context.Context, capability string, input []byte, me
 	return nil, fmt.Errorf("invoke %q failed after %d attempts: %w", capability, maxAttempts, lastErr)
 }
 
-// report fires ReportInvoke; best-effort, errors ignored.
-func (c *Caller) report(ctx context.Context, peer, capability string, payloadBytes, durationMs int64, ok bool) {
+// report fires ReportInvoke for one phase ("started" or "completed");
+// best-effort, errors ignored.
+func (c *Caller) report(ctx context.Context, phase, peer, capability string, payloadBytes, durationMs int64, ok bool) {
 	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	_, _ = c.cp.ReportInvoke(rctx, &pb.ReportInvokeRequest{
@@ -89,5 +92,6 @@ func (c *Caller) report(ctx context.Context, peer, capability string, payloadByt
 		Ok:           ok,
 		Method:       c.out.Method(),
 		PayloadBytes: payloadBytes,
+		Phase:        phase,
 	})
 }

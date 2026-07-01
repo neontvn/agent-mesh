@@ -8,7 +8,7 @@
 </head>
 <body>
     <div id="app">
-        <aside id="sidebar">
+        <aside id="sidebar" aria-label="Main navigation">
             <header class="sidebar-header">
                 <div class="logo">
                     <svg class="logo-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -22,68 +22,215 @@
                         <line x1="5.7" y1="17.3" x2="10.2" y2="13"></line>
                         <line x1="18.3" y1="17.3" x2="13.8" y2="13"></line>
                     </svg>
-                    <span class="logo-text">Agent<strong>Mesh</strong></span>
+                    <span class="logo-text">Agent Mesh</span>
                 </div>
             </header>
-            <h2 class="section-title">Live Mesh</h2>
-            <ul id="agent-list" class="agent-list"></ul>
-            <div class="stats-card">
-                <div class="stats-label">Active calls/sec</div>
-                <div id="active-calls" class="stats-value">0.0</div>
+            <nav class="sidebar-nav">
+                <a class="nav-item active" href="#overview" aria-current="page">
+                    <span class="nav-icon">⌂</span>
+                    <span>Overview</span>
+                </a>
+                <a class="nav-item" href="#agents">
+                    <span class="nav-icon">◎</span>
+                    <span>Agents</span>
+                </a>
+                <a class="nav-item" href="#capabilities">
+                    <span class="nav-icon">◇</span>
+                    <span>Capabilities</span>
+                </a>
+                <a class="nav-item" href="#invocations">
+                    <span class="nav-icon">◷</span>
+                    <span>Invocations</span>
+                </a>
+                <a class="nav-item" href="#tasks">
+                    <span class="nav-icon">▣</span>
+                    <span>Tasks</span>
+                </a>
+                <a class="nav-item" href="#events">
+                    <span class="nav-icon">▤</span>
+                    <span>Events</span>
+                </a>
+                <a class="nav-item" href="#routing">
+                    <span class="nav-icon">⬡</span>
+                    <span>Routing</span>
+                </a>
+                <a class="nav-item" href="#settings">
+                    <span class="nav-icon">⚙</span>
+                    <span>Settings</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="control-plane-card">
+                    <div class="cp-row">
+                        <span class="cp-dot"></span>
+                        <span>Control Plane</span>
+                    </div>
+                    <div class="cp-status"><span class="cp-mini-dot"></span>Healthy</div>
+                </div>
+                <div class="version-row">
+                    <span class="version-icon">⬢</span>
+                    <span>v1.0.0</span>
+                    <span class="version-caret">›</span>
+                </div>
             </div>
-
-            <h2 class="section-title">Tasks</h2>
-            <ul id="task-list" class="task-list"></ul>
         </aside>
 
         <main id="viewport-wrap">
-            <header class="viewport-header">3D Viewport</header>
-            <div id="viewport"></div>
-            <div id="empty-state" class="empty-state">
-                <div class="empty-icon">◌</div>
-                <div>Waiting for agents to register…</div>
-                <div class="empty-sub">Run a sidecar to bring the mesh to life.</div>
-            </div>
+            <header class="dashboard-header">
+                <div>
+                    <h1>Agent Mesh Overview</h1>
+                    <p>Real-time view of agents, capabilities, and request flows</p>
+                </div>
+                <div class="header-controls" aria-label="Dashboard filters">
+                    <button class="filter-btn">All Namespaces <span>⌄</span></button>
+                    <button class="filter-btn">◷ Last 15 minutes <span>⌄</span></button>
+                    <button class="filter-btn"><span class="control-dot"></span> Auto-refresh <span>⌄</span></button>
+                    <button class="icon-btn" title="Display settings">☼</button>
+                </div>
+            </header>
+
+            <section class="control-plane-panel">
+                <div class="panel-title">
+                    <span>Control Plane</span>
+                    <span class="status-chip">Healthy</span>
+                </div>
+                <div class="cp-metrics">
+                    <article class="metric-card">
+                        <div class="metric-icon">♙</div>
+                        <div>
+                            <h3>Agent Registry</h3>
+                            <div id="metric-agents" class="metric-value">0</div>
+                            <p>Agents registered</p>
+                            <div class="metric-status"><span></span>Healthy</div>
+                        </div>
+                    </article>
+                    <article class="metric-card">
+                        <div class="metric-icon">▣</div>
+                        <div>
+                            <h3>Capability Index</h3>
+                            <div id="metric-capabilities" class="metric-value">0</div>
+                            <p>Capabilities advertised</p>
+                            <div class="metric-status"><span></span>Up to date</div>
+                        </div>
+                    </article>
+                    <article class="metric-card">
+                        <div class="metric-icon">⌁</div>
+                        <div>
+                            <h3>Health State Store</h3>
+                            <div id="metric-health" class="metric-value">0</div>
+                            <p>Agents monitored</p>
+                            <div class="metric-status"><span></span>Healthy</div>
+                        </div>
+                    </article>
+                    <article class="metric-card">
+                        <div class="metric-icon">⇄</div>
+                        <div>
+                            <h3>Routing Policy / Target Selector</h3>
+                            <div class="metric-value metric-word">Active</div>
+                            <p>Capability + health routing</p>
+                            <div class="metric-status"><span></span>Round-robin</div>
+                        </div>
+                    </article>
+                    <article class="metric-card">
+                        <div class="metric-icon">↪</div>
+                        <div>
+                            <h3>Invocation + Task Event Stream</h3>
+                            <div id="metric-events" class="metric-value">0</div>
+                            <p>Events observed</p>
+                            <div class="metric-status"><span></span>Live</div>
+                        </div>
+                    </article>
+                </div>
+            </section>
+
+            <section class="flow-layout">
+                <div class="flow-main-card">
+                    <div class="flow-toolbar">
+                        <div class="panel-title">
+                            <span>Live Request Flow</span>
+                            <span class="in-progress-dot"></span>
+                            <span class="flow-state">In Progress</span>
+                        </div>
+                        <div class="flow-legend">
+                            <span><i class="legend-line"></i>Data Flow</span>
+                            <span><i class="legend-ring"></i>In Progress</span>
+                            <span><i class="legend-ok"></i>Completed</span>
+                        </div>
+                    </div>
+                    <div class="flow-canvas-card">
+                        <div id="request-flow" class="request-flow"></div>
+                        <div id="empty-state" class="empty-state">
+                            <div class="empty-icon">◌</div>
+                            <div>Waiting for agents to register…</div>
+                            <div class="empty-sub">Run a sidecar to bring the mesh to life.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <aside class="activity-rail" aria-label="Live mesh details">
+                    <section class="side-card">
+                        <h2>Live Activity</h2>
+                        <div class="activity-row">
+                            <span>Requests In Flight</span>
+                            <strong id="active-calls">0.0/s</strong>
+                        </div>
+                        <div class="activity-row">
+                            <span>Registered Agents</span>
+                            <strong id="activity-agents">0</strong>
+                        </div>
+                        <div class="activity-row">
+                            <span>Known Capabilities</span>
+                            <strong id="activity-capabilities">0</strong>
+                        </div>
+                    </section>
+
+                    <section class="side-card">
+                        <div class="side-card-header">
+                            <h2>Agents</h2>
+                            <span>Live</span>
+                        </div>
+                        <ul id="agent-list" class="agent-list"></ul>
+                    </section>
+
+                    <section class="side-card">
+                        <div class="side-card-header">
+                            <h2>Tasks</h2>
+                            <span>Recent</span>
+                        </div>
+                        <ul id="task-list" class="task-list"></ul>
+                    </section>
+                </aside>
+            </section>
+
+            <section id="event-stream">
+                <div class="es-resize" id="es-resize" title="Drag to resize"></div>
+                <div class="es-header">
+                    <div class="es-title">Live Event Stream <span id="es-live" class="es-badge">● Live</span></div>
+                    <div class="es-actions">
+                        <button id="es-pause" class="es-btn">⏸ Pause</button>
+                        <button id="es-export" class="es-btn">⬇ Export</button>
+                    </div>
+                </div>
+                <div class="es-table-wrap">
+                    <table class="es-table">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Source</th>
+                                <th></th>
+                                <th>Destination</th>
+                                <th>Method</th>
+                                <th>Payload</th>
+                                <th>Status</th>
+                                <th>Latency</th>
+                            </tr>
+                        </thead>
+                        <tbody id="es-rows"></tbody>
+                    </table>
+                </div>
+            </section>
         </main>
     </div>
-
-    <section id="event-stream">
-        <div class="es-resize" id="es-resize" title="Drag to resize"></div>
-        <div class="es-header">
-            <div class="es-title">LIVE EVENT STREAM <span id="es-live" class="es-badge">● Live</span></div>
-            <div class="es-actions">
-                <button id="es-pause" class="es-btn">⏸ Pause</button>
-                <button id="es-export" class="es-btn">⬇ Export</button>
-            </div>
-        </div>
-        <div class="es-table-wrap">
-            <table class="es-table">
-                <thead>
-                    <tr>
-                        <th>Time</th>
-                        <th>Source</th>
-                        <th></th>
-                        <th>Destination</th>
-                        <th>Method</th>
-                        <th>Payload</th>
-                        <th>Status</th>
-                        <th>Latency</th>
-                    </tr>
-                </thead>
-                <tbody id="es-rows"></tbody>
-            </table>
-        </div>
-    </section>
-
-    <footer id="timeline-bar">
-        <div class="timeline-controls">
-            <button class="ctrl" title="play">▶</button>
-            <button class="ctrl" title="pause">⏸</button>
-            <button class="ctrl" title="replay">↻</button>
-        </div>
-        <canvas id="timeline" class="timeline"></canvas>
-        <div id="live-indicator" class="live"><span class="live-dot"></span>LIVE</div>
-    </footer>
 
     <script type="importmap">
     {

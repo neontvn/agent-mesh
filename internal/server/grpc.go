@@ -232,7 +232,7 @@ func agentToInfo(a *agentmeshv1.Agent) *pb.AgentInfo {
 // broadcasts the event to observability subscribers (the live UI).
 func (s *ControlPlaneServer) ReportInvoke(ctx context.Context, req *pb.ReportInvokeRequest) (*pb.ReportInvokeResponse, error) {
 	if s.Bus != nil {
-		s.Bus.Publish(web.EventInvokeCompleted, map[string]interface{}{
+		data := map[string]interface{}{
 			"caller_id":     req.CallerId,
 			"callee_id":     req.CalleeId,
 			"capability":    req.Capability,
@@ -240,7 +240,12 @@ func (s *ControlPlaneServer) ReportInvoke(ctx context.Context, req *pb.ReportInv
 			"ok":            req.Ok,
 			"method":        req.Method,
 			"payload_bytes": req.PayloadBytes,
-		})
+		}
+		if req.Phase == "started" {
+			s.Bus.Publish(web.EventInvokeStarted, data)
+		} else {
+			s.Bus.Publish(web.EventInvokeCompleted, data)
+		}
 	}
 	return &pb.ReportInvokeResponse{}, nil
 }

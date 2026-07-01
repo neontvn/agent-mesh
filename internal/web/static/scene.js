@@ -10,6 +10,7 @@ const HEALTH_COLORS = {
 
 let scene, camera, renderer, controls;
 let container;
+const VIEW_SIZE = 11; // half-height of the orthographic view, in world units
 const agentGroups = new Map(); // agent_id -> THREE.Group
 const activeArcs = [];         // [{ caller, callee, t, particle, arc, curve }]
 
@@ -19,52 +20,42 @@ export function initScene(el) {
     container = el;
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x050a1a, 0.018);
 
     const w = container.clientWidth;
     const h = container.clientHeight;
+    const aspect = w / h;
 
-    camera = new THREE.PerspectiveCamera(58, w / h, 0.1, 200);
-    camera.position.set(0, 7, 18);
+    camera = new THREE.OrthographicCamera(
+        -VIEW_SIZE * aspect, VIEW_SIZE * aspect,
+        VIEW_SIZE, -VIEW_SIZE,
+        0.1, 100,
+    );
+    camera.position.set(0, 0, 20);
     camera.lookAt(0, 0, 0);
 
-    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(window.devicePixelRatio || 1);
     renderer.setSize(w, h);
-    renderer.setClearColor(0x050a1a, 1);
+    renderer.setClearColor(0xffffff, 0);
     container.appendChild(renderer.domElement);
 
     controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableRotate = false; // 2D: pan + zoom only
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
-    controls.maxPolarAngle = Math.PI / 2 - 0.05;
-    controls.minDistance = 6;
-    controls.maxDistance = 40;
-
-    // Grid floor
-    const grid = new THREE.GridHelper(80, 40, 0x1a3a6a, 0x0a1a3a);
-    grid.position.y = -3;
-    scene.add(grid);
-
-    // Soft glow horizon (a large transparent plane)
-    const horizonGeom = new THREE.PlaneGeometry(120, 30);
-    const horizonMat = new THREE.MeshBasicMaterial({
-        color: 0x1a4a8a,
-        transparent: true,
-        opacity: 0.12,
-        side: THREE.DoubleSide,
-    });
-    const horizon = new THREE.Mesh(horizonGeom, horizonMat);
-    horizon.position.set(0, 4, -25);
-    scene.add(horizon);
+    controls.screenSpacePanning = true;
+    controls.minZoom = 0.4;
+    controls.maxZoom = 5;
+    controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
 
     // Lighting
-    scene.add(new THREE.AmbientLight(0x4a6a9a, 0.6));
-    const dir = new THREE.DirectionalLight(0xa0d0ff, 0.5);
+    scene.add(new THREE.AmbientLight(0xe8efff, 0.9));
+    const dir = new THREE.DirectionalLight(0x7aa2ff, 0.35);
     dir.position.set(5, 12, 5);
     scene.add(dir);
 
-    // A few faint background stars
+    // A few faint points keep an active-flow feel without turning the card dark.
     addStarfield();
 
     window.addEventListener('resize', onResize);
@@ -74,7 +65,11 @@ export function initScene(el) {
 function onResize() {
     const w = container.clientWidth;
     const h = container.clientHeight;
-    camera.aspect = w / h;
+    const aspect = w / h;
+    camera.left = -VIEW_SIZE * aspect;
+    camera.right = VIEW_SIZE * aspect;
+    camera.top = VIEW_SIZE;
+    camera.bottom = -VIEW_SIZE;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
 }
@@ -83,17 +78,17 @@ function addStarfield() {
     const count = 220;
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-        positions[i * 3] = (Math.random() - 0.5) * 100;
-        positions[i * 3 + 1] = Math.random() * 30 + 4;
-        positions[i * 3 + 2] = -Math.random() * 60 - 10;
+        positions[i * 3] = (Math.random() - 0.5) * 70;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * 45;
+        positions[i * 3 + 2] = -6;
     }
     const geom = new THREE.BufferGeometry();
     geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const mat = new THREE.PointsMaterial({
-        color: 0xa4c4f0,
-        size: 0.15,
+        color: 0x7ea4f8,
+        size: 0.09,
         transparent: true,
-        opacity: 0.6,
+        opacity: 0.2,
     });
     scene.add(new THREE.Points(geom, mat));
 }
@@ -123,45 +118,82 @@ export function syncAgents(list) {
     layoutAgents();
 }
 
+// Icon glyph chosen by capability keyword (monochrome, drawn on the node face).
+const NODE_ICONS = [
+    [/(plan|kit|orchestrat)/, '✦'],
+    [/(writ|question|summar)/, '✎'],
+    [/(critic|critique|review)/, '★'],
+    [/(compil|build|doc)/, '▤'],
+    [/(search|research|retriev)/, '◎'],
+    [/(memory|store|vector|cache)/, '▦'],
+];
+
+function iconForAgent(agent) {
+    const caps = (agent.capabilities || []).join(' ').toLowerCase();
+    for (const [re, glyph] of NODE_ICONS) {
+        if (re.test(caps)) return glyph;
+    }
+    return '◆';
+}
+
+function hexCSS(n) {
+    return '#' + n.toString(16).padStart(6, '0');
+}
+
+// Draw the flat node face — disc, ring, icon, and a health-colored status dot —
+// onto a 256x256 canvas used as the node sprite's texture.
+function drawNode(ctx, healthColor, icon) {
+    const R = 96;
+    const cx = 128;
+    const cy = 128;
+    ctx.clearRect(0, 0, 256, 256);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(37, 99, 255, 0.18)';
+    ctx.stroke();
+
+    ctx.fillStyle = '#2563ff';
+    ctx.font = '108px "SF Pro Display", "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(icon, cx, cy + 6);
+
+    ctx.beginPath();
+    ctx.arc(cx + R * 0.62, cy + R * 0.62, 15, 0, Math.PI * 2);
+    ctx.fillStyle = hexCSS(healthColor);
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.98)';
+    ctx.stroke();
+}
+
 function createAgentGroup(agent) {
     const group = new THREE.Group();
     const color = HEALTH_COLORS[agent.health] || HEALTH_COLORS.healthy;
+    const icon = iconForAgent(agent);
 
-    // Glowing sphere
-    const sphereGeom = new THREE.SphereGeometry(0.7, 36, 36);
-    const sphereMat = new THREE.MeshPhongMaterial({
-        color: color,
-        emissive: color,
-        emissiveIntensity: 0.65,
-        shininess: 90,
-    });
-    const sphere = new THREE.Mesh(sphereGeom, sphereMat);
-    group.add(sphere);
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    drawNode(ctx, color, icon);
 
-    // Capability rings (one per declared capability, capped at 3)
-    const rings = [];
-    const ringCount = Math.max(1, Math.min(3, (agent.capabilities || []).length));
-    for (let i = 0; i < ringCount; i++) {
-        const inner = 1.25 + i * 0.18;
-        const ringGeom = new THREE.RingGeometry(inner, inner + 0.03, 96);
-        const ringMat = new THREE.MeshBasicMaterial({
-            color: color,
-            transparent: true,
-            opacity: 0.55 - i * 0.15,
-            side: THREE.DoubleSide,
-        });
-        const ring = new THREE.Mesh(ringGeom, ringMat);
-        ring.rotation.x = Math.PI / 2;
-        group.add(ring);
-        rings.push(ring);
-    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.minFilter = THREE.LinearFilter;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    const node = new THREE.Sprite(mat);
+    node.scale.set(1.8, 1.8, 1);
+    group.add(node);
 
-    // Italic label sprite
     const label = makeLabel(agent.id);
-    label.position.y = 1.55;
+    label.position.y = -1.45;
     group.add(label);
 
-    group.userData = { sphere, rings, color, health: agent.health, agent };
+    group.userData = { node, canvas, ctx, tex, icon, color, health: agent.health, agent };
     return group;
 }
 
@@ -169,8 +201,11 @@ function disposeGroup(group) {
     group.traverse((obj) => {
         if (obj.geometry) obj.geometry.dispose();
         if (obj.material) {
-            if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-            else obj.material.dispose();
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+                if (m.map) m.map.dispose();
+                m.dispose();
+            }
         }
     });
 }
@@ -182,11 +217,8 @@ export function setHealth(agentId, health) {
     if (group.userData.color === color) return;
     group.userData.color = color;
     group.userData.health = health;
-    group.userData.sphere.material.color.setHex(color);
-    group.userData.sphere.material.emissive.setHex(color);
-    for (const ring of group.userData.rings) {
-        ring.material.color.setHex(color);
-    }
+    drawNode(group.userData.ctx, color, group.userData.icon);
+    group.userData.tex.needsUpdate = true;
 }
 
 function makeLabel(text) {
@@ -194,12 +226,12 @@ function makeLabel(text) {
     canvas.width = 512;
     canvas.height = 128;
     const ctx = canvas.getContext('2d');
-    ctx.font = 'italic 38px "SF Pro Display", "Inter", sans-serif';
-    ctx.fillStyle = 'rgba(214, 227, 244, 0.92)';
+    ctx.font = '500 36px "SF Pro Display", "Inter", sans-serif';
+    ctx.fillStyle = 'rgba(16, 27, 57, 0.92)';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(92, 213, 251, 0.6)';
-    ctx.shadowBlur = 12;
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.9)';
+    ctx.shadowBlur = 4;
     ctx.fillText(text, 256, 64);
     const tex = new THREE.CanvasTexture(canvas);
     tex.minFilter = THREE.LinearFilter;
@@ -219,9 +251,8 @@ function layoutAgents() {
         const angle = (i / n) * Math.PI * 2;
         const jitter = hashTo01(id);
         const r = radius * (0.85 + jitter * 0.3);
-        const y = Math.sin(i * 0.7 + jitter) * 0.8;
         const group = agentGroups.get(id);
-        group.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+        group.position.set(Math.cos(angle) * r, Math.sin(angle) * r, 0);
     });
 }
 
@@ -271,7 +302,7 @@ export function animateInvoke(callerId, calleeId, ok = true) {
         caller: callerId,
         callee: calleeId,
         startedAt: performance.now(),
-        durationMs: 1500,
+        durationMs: 1000,
         particle,
         arc,
         arcMat,
@@ -288,13 +319,12 @@ function animate() {
 
     const t = performance.now();
 
-    // Subtle pulsing on each agent sphere
+    // Subtle breathing on each node sprite
     for (const [, group] of agentGroups) {
-        const phase = group.userData.sphere.geometry.parameters.radius * 0.001 + t * 0.0015 + group.position.x * 0.1;
-        group.userData.sphere.scale.setScalar(1 + Math.sin(phase) * 0.04);
-        for (const ring of group.userData.rings) {
-            ring.rotation.z += 0.001;
-        }
+        const node = group.userData.node;
+        if (!node) continue;
+        const s = 1.8 * (1 + Math.sin(t * 0.0015 + group.position.x * 0.1) * 0.03);
+        node.scale.set(s, s, 1);
     }
 
     // Animate active arcs and particles

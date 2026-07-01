@@ -62,8 +62,8 @@ func TestCallerInvokeSuccess(t *testing.T) {
 	if out.calls != 1 {
 		t.Errorf("outbound calls = %d, want 1", out.calls)
 	}
-	if cp.reports != 1 {
-		t.Errorf("ReportInvoke calls = %d, want 1", cp.reports)
+	if cp.reports != 2 {
+		t.Errorf("ReportInvoke calls = %d, want 2 (started + completed)", cp.reports)
 	}
 }
 

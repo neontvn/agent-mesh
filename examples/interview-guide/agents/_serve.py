@@ -12,8 +12,21 @@ run_agent wires that contract to a plain Python function:
 from __future__ import annotations
 
 import json
+import random
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
+
+
+def think(min_s: float = 0.3, max_s: float = 0.9) -> None:
+    """Sleep a short, randomized interval to simulate real work.
+
+    The demo agents are templated and would otherwise return instantly, making
+    the mesh activity impossible to see. A small delay lets each task visibly
+    move through submitted -> working -> completed in the dashboard, and spaces
+    out the agent-to-agent calls so the flow reads naturally.
+    """
+    time.sleep(random.uniform(min_s, max_s))
 
 
 def run_agent(handle: Callable[[str, dict], dict], port: int) -> None:

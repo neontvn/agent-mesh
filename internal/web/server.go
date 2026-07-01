@@ -49,10 +49,17 @@ func (s *Server) Handler() http.Handler {
 	if err != nil {
 		log.Fatalf("embed sub: %v", err)
 	}
-	mux.Handle("/", http.FileServer(http.FS(staticFS)))
+	mux.Handle("/", noCache(http.FileServer(http.FS(staticFS))))
 
 	mux.HandleFunc("/ws", s.handleWS)
 	return mux
+}
+
+func noCache(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // handleWS upgrades to a WebSocket and forwards every event published on

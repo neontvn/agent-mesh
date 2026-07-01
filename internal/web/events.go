@@ -24,6 +24,7 @@ const (
 	EventAgentUnregistered  EventType = "agent_unregistered"
 	EventAgentHeartbeat     EventType = "agent_heartbeat"
 	EventAgentHealthChanged EventType = "agent_health_changed"
+	EventInvokeStarted      EventType = "invoke_started"
 	EventInvokeCompleted    EventType = "invoke_completed"
 	EventTaskUpdated        EventType = "task_updated"
 )
