@@ -35,7 +35,7 @@ import (
 
 func main() {
 	var (
-		controlPlaneAddr = flag.String("control-plane-addr", "localhost:9091",
+		controlPlaneAddr = flag.String("control-plane-addr", "127.0.0.1:9091",
 			"address of the control plane gRPC server")
 		agentID = flag.String("agent-id", "",
 			"unique identifier for this agent (required in server mode)")
@@ -57,7 +57,7 @@ func main() {
 			"identifier reported as the caller in ReportInvoke (used with --invoke-capability)")
 		invokeInterval = flag.Duration("invoke-interval", 0,
 			"if > 0, repeat the invocation at this interval (until Ctrl+C)")
-		otlpEndpoint = flag.String("otlp-endpoint", "localhost:4317",
+		otlpEndpoint = flag.String("otlp-endpoint", "127.0.0.1:4317",
 			"OTLP gRPC endpoint to export traces to")
 		forwardToURL = flag.String("forward-to-url", "",
 			"HTTP endpoint to forward inbound calls to (required in server mode)")

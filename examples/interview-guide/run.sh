@@ -10,14 +10,15 @@ set -euo pipefail
 cd "$(dirname "$0")"
 REPO_ROOT="$(cd ../.. && pwd)"
 
-CP_ADDR="${CONTROL_PLANE_ADDR:-localhost:9091}"
-OTLP="${OTLP_ENDPOINT:-localhost:4317}"
+CP_ADDR="${CONTROL_PLANE_ADDR:-127.0.0.1:9091}"
+OTLP="${OTLP_ENDPOINT:-127.0.0.1:4317}"
 
 PIDS=()
 cleanup() {
   echo
   echo "stopping demo..."
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
+  for p in "${PIDS[@]}"; do wait "$p" 2>/dev/null || true; done
 }
 trap cleanup EXIT INT TERM
 

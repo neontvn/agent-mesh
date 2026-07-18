@@ -17,6 +17,7 @@ type fakeCP struct {
 	target  *pb.AgentInfo
 	selErr  error
 	reports int
+	report  []*pb.ReportInvokeRequest
 }
 
 func (f *fakeCP) SelectTarget(context.Context, *pb.SelectTargetRequest, ...grpc.CallOption) (*pb.SelectTargetResponse, error) {
@@ -26,8 +27,9 @@ func (f *fakeCP) SelectTarget(context.Context, *pb.SelectTargetRequest, ...grpc.
 	return &pb.SelectTargetResponse{Agent: f.target}, nil
 }
 
-func (f *fakeCP) ReportInvoke(context.Context, *pb.ReportInvokeRequest, ...grpc.CallOption) (*pb.ReportInvokeResponse, error) {
+func (f *fakeCP) ReportInvoke(_ context.Context, req *pb.ReportInvokeRequest, _ ...grpc.CallOption) (*pb.ReportInvokeResponse, error) {
 	f.reports++
+	f.report = append(f.report, req)
 	return &pb.ReportInvokeResponse{}, nil
 }
 
@@ -64,6 +66,9 @@ func TestCallerInvokeSuccess(t *testing.T) {
 	}
 	if cp.reports != 2 {
 		t.Errorf("ReportInvoke calls = %d, want 2 (started + completed)", cp.reports)
+	}
+	if cp.report[0].InvocationId == "" || cp.report[0].InvocationId != cp.report[1].InvocationId {
+		t.Fatalf("report invocation IDs = %q/%q, want same non-empty ID", cp.report[0].InvocationId, cp.report[1].InvocationId)
 	}
 }
 

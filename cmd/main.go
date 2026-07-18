@@ -44,6 +44,7 @@ import (
 
 	agentmeshv1 "github.com/neontvn/agent-mesh/api/v1"
 	"github.com/neontvn/agent-mesh/internal/controller"
+	"github.com/neontvn/agent-mesh/internal/events"
 	"github.com/neontvn/agent-mesh/internal/server"
 	"github.com/neontvn/agent-mesh/internal/tracing"
 	"github.com/neontvn/agent-mesh/internal/web"
@@ -74,6 +75,7 @@ func main() {
 	var enableHTTP2 bool
 	var tlsOpts []func(*tls.Config)
 	var otlpEndpoint string
+	var postgresDSN string
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
@@ -91,8 +93,11 @@ func main() {
 	flag.StringVar(&metricsCertKey, "metrics-cert-key", "tls.key", "The name of the metrics server key file.")
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
-	flag.StringVar(&otlpEndpoint, "otlp-endpoint", "localhost:4317",
+	flag.StringVar(&otlpEndpoint, "otlp-endpoint", "127.0.0.1:4317",
 		"OTLP gRPC endpoint to export traces to")
+	flag.StringVar(&postgresDSN, "postgres-dsn",
+		"postgres://agentmesh:agentmesh@127.0.0.1:5432/agentmesh?sslmode=disable",
+		"Postgres DSN for durable mesh event storage")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -204,13 +209,24 @@ func main() {
 		os.Exit(1)
 	}
 
+	eventStoreCtx, eventStoreCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer eventStoreCancel()
+	eventStore, err := events.NewPostgresStore(eventStoreCtx, postgresDSN)
+	if err != nil {
+		setupLog.Error(err, "Failed to initialize event store")
+		os.Exit(1)
+	}
+	defer eventStore.Close()
+
 	// Shared event bus for mesh events broadcast to UI subscribers.
 	bus := web.NewEventBus()
+	recorder := events.NewRecorder(eventStore, bus)
 
 	if err := (&controller.AgentReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		Bus:    bus,
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		Bus:      bus,
+		Recorder: recorder,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "agent")
 		os.Exit(1)
@@ -241,6 +257,7 @@ func main() {
 			K8sClient: mgr.GetClient(),
 			Namespace: "default",
 			Bus:       bus,
+			Recorder:  recorder,
 		})
 
 		// Enable reflection so grpcurl can discover the service without
@@ -255,9 +272,15 @@ func main() {
 
 	// Start the web UI server (static files + WebSocket event stream).
 	// Port 8082 — note 8081 is taken by the controller-runtime health probe.
+	demoInvoker, err := web.NewA2ADemoInvoker("127.0.0.1:9091")
+	if err != nil {
+		setupLog.Error(err, "Failed to initialize dashboard demo invoker")
+		os.Exit(1)
+	}
+	defer demoInvoker.Close()
 	go func() {
 		webAddr := ":8082"
-		webSrv := web.NewServer(bus)
+		webSrv := web.NewServer(bus, eventStore).WithDemoInvoker(demoInvoker)
 		setupLog.Info("Starting web UI server", "addr", webAddr)
 		if err := http.ListenAndServe(webAddr, webSrv.Handler()); err != nil {
 			setupLog.Error(err, "web UI server crashed")

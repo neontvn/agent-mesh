@@ -26,6 +26,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	agentmeshv1 "github.com/neontvn/agent-mesh/api/v1"
+	"github.com/neontvn/agent-mesh/internal/events"
 	"github.com/neontvn/agent-mesh/internal/web"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
@@ -38,6 +39,9 @@ type AgentReconciler struct {
 	// Bus is the event bus for fanning mesh events out to UI subscribers.
 	// Optional; if nil, events are not published.
 	Bus *web.EventBus
+
+	// Recorder persists durable mesh events before broadcasting them.
+	Recorder *events.Recorder
 }
 
 // +kubebuilder:rbac:groups=agentmesh.agentmesh.io,resources=agents,verbs=get;list;watch;create;update;patch;delete
@@ -65,8 +69,14 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if err := r.Get(ctx, req.NamespacedName, &agent); err != nil {
 		if apierrors.IsNotFound(err) {
 			logger.Info("Agent deleted", "name", req.Name)
-			if r.Bus != nil {
-				r.Bus.Publish(web.EventAgentUnregistered, map[string]interface{}{
+			if r.Recorder != nil {
+				if _, recordErr := r.Recorder.Record(ctx, events.TypeAgentUnregistered, map[string]any{
+					"agent_id": req.Name,
+				}); recordErr != nil {
+					return ctrl.Result{}, recordErr
+				}
+			} else if r.Bus != nil {
+				r.Bus.Publish(web.EventAgentUnregistered, map[string]any{
 					"agent_id": req.Name,
 				})
 			}
@@ -74,12 +84,6 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		}
 		return ctrl.Result{}, err
 	}
-
-	logger.Info("Reconciling Agent",
-		"name", agent.Name,
-		"capabilities", agent.Spec.Capabilities,
-		"endpoint", agent.Spec.Endpoint,
-	)
 
 	// Lease eviction: if no Heartbeat has landed within leaseTTL, mark
 	// the agent unhealthy. Fresh agents (no heartbeat yet) get a grace
@@ -99,8 +103,16 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		if err := r.Status().Update(ctx, &agent); err != nil {
 			return ctrl.Result{}, err
 		}
-		if r.Bus != nil {
-			r.Bus.Publish(web.EventAgentHealthChanged, map[string]interface{}{
+		if r.Recorder != nil {
+			if _, recordErr := r.Recorder.Record(ctx, events.TypeAgentHealthChanged, map[string]any{
+				"agent_id":   agent.Name,
+				"old_health": oldHealth,
+				"health":     "unhealthy",
+			}); recordErr != nil {
+				return ctrl.Result{}, recordErr
+			}
+		} else if r.Bus != nil {
+			r.Bus.Publish(web.EventAgentHealthChanged, map[string]any{
 				"agent_id":   agent.Name,
 				"old_health": oldHealth,
 				"health":     "unhealthy",
