@@ -34,7 +34,7 @@ Both send OpenTelemetry traces, which you can view in Jaeger.
 | Agent | Capability | What it does |
 |-------|------------|--------------|
 | Planner | (caller) | Takes the user's question and calls the other agents through the mesh |
-| Searcher ×2 | `search` | Searches the web with Tavily |
+| Searcher ×2 | `search` | Searches the web with Exa |
 | Scraper | `scrape` | Downloads a page and pulls out the text |
 | Summarizer ×2 | `summarize` | Turns page text into key points with Claude |
 | Synthesizer | `synthesize` | Writes the final answer with Claude |
@@ -51,7 +51,7 @@ The request flow matches the numbers in the diagram:
 
 ## Quick start
 
-You need Go 1.25+, Docker, [kind](https://kind.sigs.k8s.io/), kubectl, Python 3.10+, and Tavily and Anthropic API keys. Kubernetes only stores the agent records here; everything else runs on your machine.
+You need Go 1.25+, Docker, [kind](https://kind.sigs.k8s.io/), kubectl, Python 3.10+, and Exa and Anthropic API keys. Kubernetes only stores the agent records here; everything else runs on your machine.
 
 ```sh
 # 1. Start a local cluster and install the Agent resource type

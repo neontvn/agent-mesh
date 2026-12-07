@@ -139,7 +139,18 @@ def research(req: ResearchRequest):
         for sq in sub_questions:
             yield event("trace", message=f"Searching: {sq!r}")
             try:
-                result = mesh.invoke("search", {"query": sq, "max_results": 3}, caller_id="planner")
+                result = mesh.invoke(
+                    "search",
+                    {
+                        "query": sq,
+                        "max_results": 3,
+                        "objective": (
+                            f"Find in-depth pages with facts, figures and dates that answer "
+                            f"'{sq}', as one step of researching '{req.question}'."
+                        ),
+                    },
+                    caller_id="planner",
+                )
             except MeshError as exc:
                 yield event("trace", message=f"  search failed: {exc}")
                 continue
